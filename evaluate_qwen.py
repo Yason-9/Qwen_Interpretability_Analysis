@@ -7,7 +7,6 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-import numpy as np
 import pandas as pd
 import torch
 from peft import PeftConfig, PeftModel
@@ -43,7 +42,7 @@ def main():
     train, test = train_test_split(df, train_size=0.67, random_state=42, stratify=df.comorbid)
     cfg = PeftConfig.from_pretrained(str(adapter))
     if "score" not in (cfg.modules_to_save or []):
-        raise ValueError("Adapter does not declare the saved score head expected from train.py")
+        raise ValueError("Adapter does not declare the saved score head expected from train_no_skf.py")
     base = cfg.base_model_name_or_path
     tok = AutoTokenizer.from_pretrained(str(adapter) if (adapter / "tokenizer_config.json").exists() else base)
     if tok.pad_token_id is None:

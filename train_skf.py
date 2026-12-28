@@ -23,7 +23,6 @@ Current Pipeline For Qwen3_5TextForSequenceClassification Model (approx 3.7 GiB 
 from pathlib import Path
 from datetime import datetime
 
-import gc
 import numpy as np
 import pandas as pd
 import torch
@@ -87,28 +86,6 @@ def dataset_construction():
 
     df = df.rename(columns={"comorbid": "labels"})
     print(len(df))
-
-    #for cross-validation
-
-    #print(f"Total number of comorbid samples: {len(df[df['comorbid'] == 1])}")
-    #print(f"Total number of non-comorbid samples: {len(df[df['comorbid'] == 0])}")
-#
-    #comorbid = len(df[df["comorbid"] == 1])
-    #non_comorbid = len(df[df["comorbid"] == 0])
-
-    #fig, ax = plt.subplots(figsize=(8, 6))
-
-    #num_c = ax.bar("Number of Comorbid", len(df[df["comorbid"] == 1]), label="Comorbid", color="blue")
-    #num_nc = ax.bar("Number of Non-Comorbid", len(df[df["comorbid"] == 0]), label="Non-Comorbid", color="orange")
-    #ax.bar_label(num_c, label="Comorbid", color="black")
-    #ax.bar_label(num_nc, label="Non-Comorbid", color="black")
-    #ax.set_xlabel("Category")
-    #ax.set_ylabel("Count")
-    #ax.set_title("Distribution of Comorbid and Non-Comorbid Samples")
-    #ax.legend()
-    #plot_path = ROOT / "comorbidity_distribution.png"
-    #fig.savefig(plot_path, dpi=150, bbox_inches="tight")
-    #print(f"Plot saved to {plot_path}", flush=True)
 
     return Dataset.from_pandas(df[["post","labels","author"]], preserve_index=False)
 
