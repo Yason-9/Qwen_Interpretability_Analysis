@@ -1,0 +1,11 @@
+# Ignore everything, then allow only code and summary plots.
+# Reddit posts, usernames, per-post outputs and model weights must never be uploaded.
+/*
+!/.gitignore
+!/*.py
+!/comorbidity_distribution.png
+!/qwen-comorbidity/
+/qwen-comorbidity/*
+!/qwen-comorbidity/plots_old_model/
+/qwen-comorbidity/plots_old_model/*
+!/qwen-comorbidity/plots_old_model/*.png
