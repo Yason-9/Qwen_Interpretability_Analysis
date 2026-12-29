@@ -52,6 +52,7 @@ set_seed(42)
 ROOT = Path("/mnt/4tb/jason")
 MODEL = "Qwen/Qwen3.5-2B-Base"
 CSV = ROOT / "anxiety_adhd_18mo.csv"  # from build_windowed_csv.py
+POSITIVE_WEIGHT = 10.0  # matches the 10:1 negative sampling in dataset_construction
 RUN = ROOT / "qwen-comorbidity" / datetime.now().strftime("%Y%m%d_%H%M%S_%f")
 
 tokenizer = AutoTokenizer.from_pretrained(MODEL)
@@ -177,6 +178,20 @@ def compute_metrics(eval_pred):
         "average_precision": average_precision_score(labels, scores),  # chance = share of positives
     }
 
+####### LOSS #######
+def weighted_loss(outputs, labels, num_items_in_batch=None):
+    """
+    Cross-entropy where a missed comorbid post costs POSITIVE_WEIGHT times more.
+    Summed, then divided by the number of posts in the whole accumulated batch:
+    the default weighted mean would cancel the weight at batch size 1.
+    """
+    logits = outputs.logits.float()
+    weight = torch.tensor([1.0, POSITIVE_WEIGHT], device=logits.device)
+    loss = torch.nn.functional.cross_entropy(
+        logits, labels.view(-1), weight=weight, reduction="sum"
+    )
+    return loss / (num_items_in_batch if num_items_in_batch is not None else labels.numel())
+
 ####### MODEL AND TRAINING SETUP #######
 def model_and_training_setup(train_dataset, test_dataset, fold_num=None):
     # Load an unquantized BF16 model with a binary classification head.
@@ -208,7 +223,7 @@ def model_and_training_setup(train_dataset, test_dataset, fold_num=None):
     model.print_trainable_parameters()
 
     args = TrainingArguments(
-        output_dir=str(ROOT / "qwen-comorbidity/checkpoints") if fold_num is None else str(ROOT / f"qwen-comorbidity/checkpoints/fold_{fold_num}"),
+        output_dir=str(RUN / "checkpoints") if fold_num is None else str(RUN / "checkpoints" / f"fold_{fold_num}"),
         per_device_train_batch_size=1,
         gradient_accumulation_steps=16,
         num_train_epochs=1,
@@ -233,6 +248,7 @@ def model_and_training_setup(train_dataset, test_dataset, fold_num=None):
         train_dataset=train_dataset,
         eval_dataset=test_dataset,
         compute_metrics=compute_metrics,
+        compute_loss_func=weighted_loss,
         data_collator=DataCollatorWithPadding(tokenizer),
     )
 
