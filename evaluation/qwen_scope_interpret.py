@@ -7,7 +7,7 @@
   4. confirm: ablate the chosen features and compare with random features
   5. write the posts/tokens where each chosen feature fires, for you to read
 
-python qwen_scope_interpret.py --layer 11
+python evaluation/qwen_scope_interpret.py --layer 11
 """
 import argparse
 import json

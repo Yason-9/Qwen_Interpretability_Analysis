@@ -18,20 +18,28 @@ Posts run from 16 February 2020 to 28 November 2022 (UTC). Every example is an r
 
 ## Pipeline
 
+```
+data_setup/   build the labelled dataset
+training/     fine-tune the classifier
+evaluation/   score, plot and interpret trained models
+```
+
+Data files and the `qwen-comorbidity/` outputs stay in the project folder, not in these folders.
+
 | Step | Script | What it does |
 | --- | --- | --- |
-| 1 | `build_anxiety_adhd_csv.py` | Builds the labelled dataset from Reddit JSONL exports |
-| 2 | `build_windowed_csv.py` | Gives every post the same follow-up window (18 months by default) |
-| 3 | `train_skf.py` | **Current training script.** 5-fold cross-validation on the windowed data, with no author in both train and test |
-| 4 | `qwen_scope_interpret.py` | Attributes the classifier's decisions to SAE features, then tests them by ablation |
+| 1 | `data_setup/build_anxiety_adhd_csv.py` | Builds the labelled dataset from Reddit JSONL exports |
+| 2 | `data_setup/build_windowed_csv.py` | Gives every post the same follow-up window (18 months by default) |
+| 3 | `training/train_skf.py` | **Current training script.** 5-fold cross-validation on the windowed data, with no author in both train and test |
+| 4 | `evaluation/qwen_scope_interpret.py` | Attributes the classifier's decisions to SAE features, then tests them by ablation |
 
 Scripts from the first version, kept so its results can be reproduced:
 
 | Script | What it does |
 | --- | --- |
-| `train_no_skf.py` | Trains on one random 67/33 split of the unwindowed data |
-| `evaluate_qwen.py` | Scores that model on its held-out posts |
-| `plot_old_model.py` | Draws the three figures in `qwen-comorbidity/plots_old_model/` |
+| `training/train_no_skf.py` | Trains on one random 67/33 split of the unwindowed data |
+| `evaluation/evaluate_qwen.py` | Scores that model on its held-out posts |
+| `evaluation/plot_old_model.py` | Draws the three figures in `qwen-comorbidity/plots_old_model/` |
 
 **Step 4 still targets the first model.** By default, `qwen_scope_interpret.py` loads the `train_no_skf.py` adapter and rebuilds that script's split. Passing a fold from `train_skf.py` with `--adapter` is not enough: the held-out posts would come from the wrong dataset and could include posts that fold trained on. `evaluate_qwen.py` has the same limitation.
 
@@ -77,21 +85,21 @@ You need Python 3.10+, an NVIDIA GPU, and your own r/Anxiety and r/ADHD submissi
 pip install -r requirements.txt
 ```
 
-Every script except `build_anxiety_adhd_csv.py` has the project folder set to `/mnt/4tb/jason`. Change `ROOT` at the top of each one (for `evaluate_qwen.py`, pass `--root`). Then, from this folder:
+Every script except `build_anxiety_adhd_csv.py` has the project folder set to `/mnt/4tb/jason`. Change `ROOT` at the top of each one (for `evaluate_qwen.py`, pass `--root`). Then, from the top of the repo:
 
 ```bash
 # 1. Build the dataset (write the output to your ROOT folder)
-python build_anxiety_adhd_csv.py --anxiety r_Anxiety_posts.jsonl --adhd r_ADHD_posts.jsonl --output /mnt/4tb/jason/anxiety_adhd.csv
+python data_setup/build_anxiety_adhd_csv.py --anxiety r_Anxiety_posts.jsonl --adhd r_ADHD_posts.jsonl --output /mnt/4tb/jason/anxiety_adhd.csv
 
 # 2. Apply the 18-month follow-up window
-python build_windowed_csv.py
+python data_setup/build_windowed_csv.py
 
 # 3. Cross-validate
-python train_skf.py
+python training/train_skf.py
 
 # 4. Interpret the first model (needs its adapter: run train_no_skf.py first)
-python train_no_skf.py
-python qwen_scope_interpret.py --layer 11
+python training/train_no_skf.py
+python evaluation/qwen_scope_interpret.py --layer 11
 ```
 
 At layer 11, the interpretability script also looks up feature descriptions on Neuronpedia. It sends feature IDs only, never post text.

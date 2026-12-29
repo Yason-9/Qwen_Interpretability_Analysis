@@ -2,7 +2,7 @@
 """Build an Anxiety-post dataset from local Reddit JSONL exports (Python 3.10+).
 
 Run:
-  python build_anxiety_adhd_csv.py --anxiety r_Anxiety_posts.jsonl --adhd r_ADHD_posts.jsonl --output anxiety_adhd.csv
+  python data_setup/build_anxiety_adhd_csv.py --anxiety r_Anxiety_posts.jsonl --adhd r_ADHD_posts.jsonl --output anxiety_adhd.csv
 
 Study rules: Use February 16, 2020 through November 28, 2022 inclusive (UTC).
 Remove submissions with empty or removed bodies before finding first posts.

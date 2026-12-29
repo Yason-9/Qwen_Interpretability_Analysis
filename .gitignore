@@ -4,7 +4,15 @@
 !/.gitignore
 !/README.md
 !/requirements.txt
-!/*.py
+!/data_setup/
+/data_setup/*
+!/data_setup/*.py
+!/training/
+/training/*
+!/training/*.py
+!/evaluation/
+/evaluation/*
+!/evaluation/*.py
 !/comorbidity_distribution.png
 !/qwen-comorbidity/
 /qwen-comorbidity/*

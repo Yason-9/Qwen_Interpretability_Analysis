@@ -20,6 +20,8 @@ Current Pipeline For Qwen3_5TextForSequenceClassification Model (approx 3.7 GiB 
 - Define learning process hyperparameters and gradient descent optimizers 
 """
 
+import argparse
+from functools import partial
 from pathlib import Path
 from datetime import datetime
 
@@ -105,7 +107,7 @@ def dataset_tokenization(dataset):
     return dataset.map(tokenize, batched=True, remove_columns=["post"])
 
 ####### CROSS-VALIDATION #######
-def cross_validation(dataset, n_splits=5):
+def cross_validation(dataset, n_splits=5, positive_weight=POSITIVE_WEIGHT):
     """
     Perform cross-validation on the dataset.
     Grouped by author (no author in both train and test), stratified by label.
@@ -123,12 +125,57 @@ def cross_validation(dataset, n_splits=5):
         train_dataset = dataset.select(train_idx)
         test_dataset = dataset.select(test_idx)
 
-        metrics = model_and_training_setup(train_dataset, test_dataset, fold_num=split_num)
+        metrics = model_and_training_setup(train_dataset, test_dataset, fold_num=split_num, positive_weight=positive_weight)
     
-        results.append({"fold": split_num, **metrics})
+        results.append({"fold": split_num, "positive_weight": positive_weight, **metrics})
 
         pd.DataFrame(results).to_csv(RUN / f"cross_validation_results_{split_num}.csv", index=False)
 
+####### WEIGHT SWEEP #######
+def weight_sweep(dataset, weights, n_splits=5, inner_splits=3):
+    """
+    Compare positive-class weights without touching the fold 0 test posts.
+    Only fold 0's training authors are used, split again by author into inner_splits
+    train/validation pairs. Every weight sees the same pairs and the same seed.
+    Compare on ROC AUC / average precision: eval_loss changes scale with the weight.
+    """
+    labels = np.asarray(dataset["labels"])
+    authors = np.asarray(dataset["author"])
+    dataset = dataset.remove_columns("author")
+
+    outer = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=42)
+    pool, held_out = next(outer.split(np.zeros(len(labels)), labels, groups=authors))
+    inner = StratifiedGroupKFold(n_splits=inner_splits, shuffle=True, random_state=42)
+    splits = [
+        (pool[train], pool[val])
+        for train, val in inner.split(np.zeros(len(pool)), labels[pool], groups=authors[pool])
+    ]
+
+    RUN.mkdir(parents=True, exist_ok=True)
+    results = []
+
+    # Finish one split for all weights before the next, so an early stop is still a fair comparison.
+    for split_num, (train_idx, val_idx) in enumerate(splits):
+        assert not set(authors[train_idx]) & set(authors[val_idx]), "author leakage"
+        assert not set(authors[held_out]) & set(authors[np.r_[train_idx, val_idx]]), "test leakage"
+
+        for weight in weights:
+            set_seed(42)  # same head initialisation and post order for every weight
+            metrics = model_and_training_setup(
+                dataset.select(train_idx),
+                dataset.select(val_idx),
+                fold_num=f"weight_{weight:g}_split_{split_num}",
+                positive_weight=weight,
+            )
+            results.append({"positive_weight": weight, "split": split_num, **metrics})
+            pd.DataFrame(results).to_csv(RUN / "weight_sweep_results.csv", index=False)
+
+    columns = ["eval_roc_auc", "eval_average_precision", "eval_precision", "eval_recall", "eval_f1"]
+    summary = pd.DataFrame(results).groupby("positive_weight")[columns].agg(["mean", "std"])
+    summary.columns = ["_".join(c) for c in summary.columns]
+    summary.to_csv(RUN / "weight_sweep_summary.csv")
+    print(summary.round(4).to_string())
+    return summary
 
 ####### METRICS #######
 def compute_metrics(eval_pred):
@@ -156,21 +203,21 @@ def compute_metrics(eval_pred):
     }
 
 ####### LOSS #######
-def weighted_loss(outputs, labels, num_items_in_batch=None):
+def weighted_loss(outputs, labels, num_items_in_batch=None, positive_weight=POSITIVE_WEIGHT):
     """
-    Cross-entropy where a missed comorbid post costs POSITIVE_WEIGHT times more.
+    Cross-entropy where a missed comorbid post costs positive_weight times more.
     Summed, then divided by the number of posts in the whole accumulated batch:
     the default weighted mean would cancel the weight at batch size 1.
     """
     logits = outputs.logits.float()
-    weight = torch.tensor([1.0, POSITIVE_WEIGHT], device=logits.device)
+    weight = torch.tensor([1.0, positive_weight], device=logits.device)
     loss = torch.nn.functional.cross_entropy(
         logits, labels.view(-1), weight=weight, reduction="sum"
     )
     return loss / (num_items_in_batch if num_items_in_batch is not None else labels.numel())
 
 ####### MODEL AND TRAINING SETUP #######
-def model_and_training_setup(train_dataset, test_dataset, fold_num=None):
+def model_and_training_setup(train_dataset, test_dataset, fold_num=None, positive_weight=POSITIVE_WEIGHT):
     # Load an unquantized BF16 model with a binary classification head.
     config = AutoConfig.from_pretrained(MODEL).get_text_config()
     config.num_labels = 2
@@ -225,7 +272,7 @@ def model_and_training_setup(train_dataset, test_dataset, fold_num=None):
         train_dataset=train_dataset,
         eval_dataset=test_dataset,
         compute_metrics=compute_metrics,
-        compute_loss_func=weighted_loss,
+        compute_loss_func=partial(weighted_loss, positive_weight=positive_weight),
         data_collator=DataCollatorWithPadding(tokenizer),
     )
 
@@ -262,9 +309,23 @@ def model_and_training_setup(train_dataset, test_dataset, fold_num=None):
     return metrics
 
 def main():
+    parser = argparse.ArgumentParser()
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--weight", type=float, default=POSITIVE_WEIGHT,
+                      help="positive-class weight for the 5-fold cross-validation")
+    mode.add_argument("--sweep", type=float, nargs="+", metavar="WEIGHT",
+                      help="compare these weights on fold 0's training authors instead")
+    parser.add_argument("--inner-splits", type=int, default=3, help="train/validation pairs per weight in a sweep")
+    args = parser.parse_args()
+    if min(args.sweep or [args.weight]) <= 0:
+        parser.error("weights must be positive")
+
     dataset = dataset_construction()
     tokenized_dataset = dataset_tokenization(dataset)
-    cross_validation(tokenized_dataset, n_splits=5)
+    if args.sweep:
+        weight_sweep(tokenized_dataset, args.sweep, inner_splits=args.inner_splits)
+    else:
+        cross_validation(tokenized_dataset, n_splits=5, positive_weight=args.weight)
 
 if __name__ == "__main__":
     main()
