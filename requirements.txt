@@ -1,0 +1,11 @@
+datasets
+huggingface_hub
+matplotlib
+numpy
+pandas
+peft
+scikit-learn
+scipy
+torch
+transformers>=5.9.0  # Qwen3_5TextForSequenceClassification
+zstandard  # only for .zst Reddit exports
