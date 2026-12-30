@@ -53,7 +53,7 @@ set_seed(42)
 ROOT = Path("/mnt/4tb/jason")
 MODEL = "Qwen/Qwen3.5-2B-Base"
 CSV = ROOT / "anxiety_adhd_18mo.csv"  # from build_windowed_csv.py
-POSITIVE_WEIGHT = 10.0  # matches the 10:1 negative sampling in dataset_construction
+POSITIVE_WEIGHT = 1  # matches the 10:1 negative sampling in dataset_construction
 RUN = ROOT / "qwen-comorbidity" / datetime.now().strftime("%Y%m%d_%H%M%S_%f")
 
 tokenizer = AutoTokenizer.from_pretrained(MODEL)
